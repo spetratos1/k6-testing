@@ -1,48 +1,98 @@
-// resolve.js
-// Reads the scenario JSON and emits a shell-sourceable env file so the bash
-// wrapper never needs jq. Run once at the start of a test.
+// resolve.js  (k6 init/report step — not a load generator)
+// Validate the suite, compute the suite id, merge defaults into every scenario,
+// and emit everything the bash orchestrator needs to run the suite without
+// parsing JSON itself:
 //
-// Env: TEST_ID, TEST_DATA. Output: results/<TEST_ID>/resolved.env
+//   results/.plan-<RUN_HEX>.env        SUITE_ID (bash sources this to find the run)
+//   results/<suite_id>/plan.tsv        one line per RUNNABLE scenario
+//   results/<suite_id>/<name>/effective.json   merged scenario + test + tfe
+//   results/<suite_id>/<name>/fetch.env        config archive url/file/sha256
+//   results/<suite_id>/suite.input.json        a copy of the input suite
+//
+// On any validation error it writes results/.plan-<RUN_HEX>.validation.json and
+// aborts (non-zero exit) so run.sh stops before touching TFE.
+//
+// Env: SUITE_FILE (path), RUN_HEX (4 hex chars from the wrapper), TAGS (optional).
 
-import { namePrefix, basePrefix } from './lib/util.js';
+import exec from 'k6/execution';
+import { parseSuite, makeSuiteId, selectScenarios } from './lib/config/load.js';
+import { validateSuite } from './lib/config/validate.js';
+import { mergeScenario } from './lib/config/merge.js';
 
-const TEST_DATA = JSON.parse(open(__ENV.TEST_DATA || './config/scenario.example.json'));
-const TEST_ID = __ENV.TEST_ID;
+const SUITE_FILE = __ENV.SUITE_FILE || './config/examples/nightly-checks.json';
+const RUN_HEX = __ENV.RUN_HEX || (Date.now() % 65536).toString(16).padStart(4, '0');
+const TAGS = __ENV.TAGS || '';
+
+const raw = open(SUITE_FILE);
+const suite = parseSuite(raw);
+const { errors, warnings } = validateSuite(suite);
+
+const SUITE_ID = makeSuiteId(suite && suite.test && suite.test.id_prefix, new Date(), RUN_HEX);
+const ROOT = `results/${SUITE_ID}`;
 
 export const options = { vus: 1, iterations: 1 };
 
 export default function () {
-  // nothing to execute; all work happens in handleSummary (file write).
+  for (const w of warnings) console.log(JSON.stringify({ ev: 'validate_warn', msg: w }));
+  for (const e of errors) console.log(JSON.stringify({ ev: 'validate_error', msg: e }));
+  if (errors.length > 0) exec.test.abort(`invalid suite: ${errors.length} error(s)`);
 }
 
-function sh(v) {
-  return String(v).replace(/"/g, '\\"');
+function fetchEnv(cfg) {
+  const url = (cfg && cfg.url) || '';
+  const file = (cfg && cfg.file) || '';
+  const sha = (cfg && cfg.sha256) || '';
+  return [
+    `CONFIG_URL="${url}"`,
+    `CONFIG_FILE="${file}"`,
+    `CONFIG_SHA256="${sha}"`,
+    `CONFIG_PRESENT="${url || file ? '1' : '0'}"`,
+    '',
+  ].join('\n');
 }
 
 export function handleSummary() {
-  const s = TEST_DATA.stages || {};
-  const w = TEST_DATA.workload || {};
-  const sat = TEST_DATA.saturation || {};
-  const tmpl = (TEST_DATA.workspace && TEST_DATA.workspace.name_template) || 'k6cap-{test_id}-vu{vu}-{seq}';
-  const lines = [
-    `CONCURRENCY_LIST="${sh((s.concurrency || []).join(' '))}"`,
-    `RETURN_TO_BASELINE="${sh(s.return_to_baseline || '')}"`,
-    `STOP_ON_KNEE="${sat.stop_on_knee ? 1 : 0}"`,
-    `DWELL="${sh(s.dwell || '15m')}"`,
-    `GRACEFUL_STOP="${sh(s.graceful_stop || '5m')}"`,
-    `WARMUP_STAGE="${s.warmup_stage ? 1 : 0}"`,
-    `TARBALL_URL="${sh(w.tarball_url || '')}"`,
-    `TARBALL_SHA256="${sh(w.tarball_sha256 || '')}"`,
-    `TFE_ORG="${sh(TEST_DATA.tfe.organization || '')}"`,
-    `TFE_ADDRESS="${sh(TEST_DATA.tfe.address || '')}"`,
-    // base prefix (before {test_id}) for the startup guard
-    `BASE_PREFIX="${sh(basePrefix(tmpl))}"`,
-    `TEST_PREFIX="${sh(namePrefix(tmpl, TEST_ID))}"`,
+  const out = {};
+
+  // Always record the validation outcome under a hex-keyed path the wrapper knows.
+  const validation = { ok: errors.length === 0, suite_file: SUITE_FILE, errors, warnings };
+  out[`results/.plan-${RUN_HEX}.validation.json`] = JSON.stringify(validation, null, 2);
+
+  if (errors.length > 0) {
+    out.stdout = `resolve: INVALID suite — ${errors.length} error(s). See results/.plan-${RUN_HEX}.validation.json\n`;
+    return out;
+  }
+
+  const rows = selectScenarios(suite, TAGS);
+  const planLines = [];
+  for (const row of rows) {
+    if (!row.included) continue;
+    const s = suite.scenarios[row.index];
+    const eff = mergeScenario(suite.defaults, s);
+    const dir = `${ROOT}/${s.name}`;
+
+    const effective = { suite_id: SUITE_ID, test: suite.test, tfe: suite.tfe, scenario: eff };
+    out[`${dir}/effective.json`] = JSON.stringify(effective, null, 2);
+    out[`${dir}/fetch.env`] = fetchEnv(eff.configuration);
+
+    const type = eff.ladder ? 'ladder' : 'exec';
+    const script = eff.script || '';
+    const conc = eff.ladder && Array.isArray(eff.ladder.concurrency) ? eff.ladder.concurrency.join(',') : '-';
+    const rtb = eff.ladder && eff.ladder.returnToBaseline != null ? String(eff.ladder.returnToBaseline) : '-';
+    // columns: index  name  type  script  concurrency  returnToBaseline
+    planLines.push([row.index, s.name, type, script, conc, rtb].join('\t'));
+  }
+
+  out[`${ROOT}/plan.tsv`] = planLines.join('\n') + '\n';
+  out[`${ROOT}/suite.input.json`] = JSON.stringify(suite, null, 2);
+  out[`results/.plan-${RUN_HEX}.env`] = [
+    `SUITE_ID="${SUITE_ID}"`,
+    `RESULT_ROOT="${ROOT}"`,
+    `RUNNABLE_COUNT="${planLines.length}"`,
     '',
   ].join('\n');
 
-  const out = {};
-  out[`results/${TEST_ID}/resolved.env`] = lines;
-  out.stdout = `resolved ${(s.concurrency || []).length} stages for ${TEST_ID}\n`;
+  out.stdout = `resolve: ${SUITE_ID} — ${planLines.length} scenario(s) to run`
+    + (warnings.length ? `, ${warnings.length} warning(s)` : '') + '\n';
   return out;
 }

@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "test": {
+    "name": "nightly-checks",
+    "id_prefix": "nightly"
+  },
+  "tfe": {
+    "address": "https://tfe.example.internal",
+    "token_env": "TFE_TOKEN",
+    "run_token_env": "TFE_ADMIN_TOKEN",
+    "tls_no_verify": false
+  },
+  "defaults": {
+    "organization": "platform-capacity",
+    "project": "Default Project",
+    "configuration": {
+      "url": "https://artifacts.example.internal/configs/state-heavy-v1.tar.gz",
+      "sha256": "73dfeecda1babfce38d30680fb73c0db57a00cedef6822987ee626be53dde209",
+      "terraform_version": "1.9.8",
+      "run_variables": {
+        "mock_count": 50,
+        "payload_kb": 100
+      }
+    },
+    "workspace": {
+      "cleanup": true
+    },
+    "k6": {
+      "executor": "per-vu-iterations",
+      "vus": 1,
+      "iterations": 1,
+      "maxDuration": "20m"
+    },
+    "ladder": {
+      "dwell": "15m",
+      "gracefulStop": "5m",
+      "abortFailureRate": 0.2,
+      "signals": {
+        "throughput_gain_floor_pct": 10,
+        "p95_run_duration_rise_pct": 50,
+        "failure_rate_pct": 2
+      },
+      "observed": {
+        "tfe_capacity_concurrency": 10,
+        "terraform_enterprise_replicas": 2
+      }
+    },
+    "script": "scripts/workspace-lifecycle.js"
+  },
+  "scenarios": [
+    {
+      "name": "smoke",
+      "tags": ["nightly", "quick"]
+    },
+    {
+      "name": "provider-check",
+      "tags": ["nightly"],
+      "organization": "integration-testing",
+      "project": "Provider Checks",
+      "configuration": {
+        "url": "https://artifacts.example.internal/configs/provider-check-v1.tar.gz",
+        "sha256": "385bc444b3787966517d9fdc827bf0a4640fd33987a6d44bf0f6afac04cc4af0",
+        "run_variables": {
+          "provider_count": 4
+        }
+      },
+      "k6": {
+        "vus": 4
+      }
+    },
+    {
+      "name": "organization-api",
+      "tags": ["nightly"],
+      "script": "scripts/organization-api.js",
+      "env": {
+        "API_PAGE_SIZE": "20"
+      },
+      "k6": {
+        "scenarios": {
+          "organizations": {
+            "executor": "constant-vus",
+            "exec": "listOrganizations",
+            "vus": 2,
+            "duration": "2m",
+            "tags": { "resource": "organizations" }
+          },
+          "projects": {
+            "executor": "constant-vus",
+            "exec": "listProjects",
+            "vus": 3,
+            "duration": "2m",
+            "tags": { "resource": "projects" }
+          }
+        }
+      }
+    },
+    {
+      "name": "capacity-ladder",
+      "tags": ["weekly"],
+      "ladder": {
+        "concurrency": [1, 2, 4, 8],
+        "returnToBaseline": 2
+      }
+    },
+    {
+      "name": "soak",
+      "enabled": false,
+      "tags": ["manual"],
+      "k6": {
+        "executor": "constant-vus",
+        "vus": 8,
+        "duration": "45m",
+        "gracefulStop": "10m"
+      }
+    }
+  ]
+}
