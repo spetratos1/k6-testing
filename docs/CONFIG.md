@@ -7,8 +7,9 @@ needs. To write or change a test you edit JSON — never the scripts.
 
 This document explains the k6 concepts the format rests on, then specifies every
 field and the rules that validate it. The authoritative checker is
-`lib/config/validate.js` (run at startup by `resolve.js` and standalone by
-`tools/validate-suite.mjs`); `config/suite.schema.json` gives editor hints.
+`lib/config/validate.js`, run standalone with `k6 run validate-suite.js` (and, in
+a later iteration, at suite startup); `config/suite.schema.json` gives editor
+hints.
 
 ---
 
@@ -290,5 +291,5 @@ Each item in `scenarios` is one independently executed run.
   are dropped rather than inherited.
 
 ```bash
-node tools/validate-suite.mjs config/examples/nightly-checks.json --tags nightly
+k6 run validate-suite.js -e SUITE_FILE=config/examples/nightly-checks.json -e TAGS=nightly
 ```
