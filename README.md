@@ -14,8 +14,8 @@ run under k6 too — no Node, no other toolchain.
 | Iteration | Scope | State |
 |---|---|---|
 | 1 | Suite config foundation — parse, validate, defaults-merge; offline, no TFE | done |
-| **2.1** | **TFE client + read-only connectivity ping** | **this drop** |
-| 2.2 | One run lifecycle end to end (create → … → delete) | planned |
+| 2.1 | TFE client + read-only connectivity ping | done |
+| **2.2** | **One run lifecycle end to end (create → … → delete)** | **this drop** |
 | 2.3 | Record a scenario from config (metrics, summary.json, runs.csv) | planned |
 | 3.1 | Single-scenario orchestrator (run.sh, resolve, archive fetch, cleanup) | planned |
 | 3.2 | Many scenarios + tags/enabled selection + suite.json rollup | planned |
@@ -55,6 +55,13 @@ k6 run tests/config_test.js        # self-tests; non-zero exit on any failure
 export TFE_TOKEN=xxxxx             # the var NAMED by tfe.token_env in your suite
 export SSL_CERT_FILE=/path/ca.pem  # private CA (preferred over tls_no_verify)
 k6 run tfe-ping.js -e SUITE_FILE=my-suite.json
+
+# one run lifecycle (2.2) — creates and destroys a throwaway workspace.
+# TFE_TOKEN needs create/queue-plan/apply/delete rights (owners-team or user token):
+tar -czf /tmp/hello.tar.gz -C workload/hello .
+k6 run run-lifecycle.js -e SUITE_FILE=config/examples/hcp-smoke.json -e TARBALL_PATH=/tmp/hello.tar.gz
+# add -e KEEP=1 to leave the workspace in place (so you can view the run in the UI);
+# delete it yourself afterward. Without KEEP the workspace — and its run history — is removed.
 ```
 
 `tfe-ping.js` validates the suite, then makes at most two authenticated **GET**s
@@ -62,9 +69,16 @@ k6 run tfe-ping.js -e SUITE_FILE=my-suite.json
 with the HTTP status and what to check. The token is read from the environment
 variable named by `tfe.token_env`; it never appears in the suite or the logs.
 
-## Iteration 2.1 — read-only on purpose
+## Iteration 2.2 — one run lifecycle
 
-No workspaces, runs, configuration versions, or any write. The mutating lifecycle
-is iteration 2.2. The client's request core (retry/backoff, 429 handling, no
-cross-origin redirect with the bearer) is the basis the later Runs-API reads —
-run status and `status-timestamps` for run/phase durations — will build on.
+`run-lifecycle.js` creates a throwaway workspace, uploads `workload/hello`
+(a provider-free `terraform_data` no-op — nothing billable), creates a run,
+confirms the apply, reads run and phase durations from the run's
+`status-timestamps` via the Runs API, and deletes the workspace. It prints the
+outcome, the derived `durations`, and the **raw** `status-timestamps` — the raw
+block lets us confirm HashiCorp's actual key names (they aren't fully documented)
+and tighten the derivation. Still no k6 metrics or result files — that's 2.3.
+
+New in this slice: `lib/util.js` (run states + duration derivation),
+`lib/tfe.js` mutating methods, `lib/tfe/lifecycle.js`, `run-lifecycle.js`,
+`workload/hello/`.
