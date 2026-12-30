@@ -1,9 +1,8 @@
 // tfe-ping.js  (k6)
-// Iteration 2.1 — read-only connectivity check. Proves the token, address,
-// private CA, and network egress work BEFORE any iteration creates workspaces or
-// runs. It reads the TFE connection from a suite file (the iteration-1 config
-// layer), validates it, and makes at most two authenticated GETs. It mutates
-// nothing.
+// Read-only connectivity check. Proves the token, address, private CA, and
+// network egress work before anything creates workspaces or runs. It reads the
+// TFE connection from a suite file, validates the suite, and makes at most two
+// authenticated GETs. It mutates nothing.
 //
 //   export TFE_TOKEN=xxxxx            # the var NAMED by tfe.token_env in the suite
 //   export SSL_CERT_FILE=/path/ca.pem # private CA (preferred over tls_no_verify)

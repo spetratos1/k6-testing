@@ -1,13 +1,13 @@
 # k6 TFE testing framework
 
-Config-driven load and capacity testing for Terraform Enterprise with k6. One
-JSON **suite file** describes a set of scenarios — API checks, workspace-lifecycle
-tests, capacity ladders — that run in order from a jump host outside the cluster,
-over the TFE HTTPS API only. Adding a kind of test is a new script, not a change
-to the runner.
+Config-driven load and capacity testing for Terraform Enterprise / HCP Terraform,
+built on [k6](https://grafana.com/docs/k6/latest/). One JSON **suite file**
+describes a set of scenarios — API checks, workspace-lifecycle tests, capacity
+ladders — that run from a jump host outside the cluster, over the TFE HTTPS API
+only. Adding a kind of test is a new script, not a change to the runner.
 
-**The only runtime dependency is the `k6` binary.** Validation and the self-tests
-run under k6 too — no Node, no other toolchain.
+The only runtime dependency is the **`k6` binary**. Validation and the self-tests
+run under k6 too; there is no Node or other toolchain requirement.
 
 ## Status: built iteratively
 

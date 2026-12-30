@@ -1,7 +1,7 @@
 // validate-suite.js  (k6)
 // Validate a suite file against the format and print the run plan — offline, no
-// TFE, no network. This is the standalone checker (the suite orchestrator will
-// run the same lib/config/validate at startup in a later iteration).
+// TFE, no network. The same lib/config/validate check runs inside the workload
+// scripts whenever a suite is loaded; this is the standalone way to run it.
 //
 //   k6 run validate-suite.js -e SUITE_FILE=config/examples/nightly-checks.json
 //   k6 run validate-suite.js -e SUITE_FILE=my-suite.json -e TAGS=nightly

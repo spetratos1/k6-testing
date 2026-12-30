@@ -241,8 +241,13 @@ ladder).
 | `terraform_enterprise_replicas` | Replica count. Ceiling = the two multiplied. |
 
 A knee below the ceiling points at infrastructure; at/above it points at the TFE
-concurrency setting. See `RESULTS.md` for the result shape and `DASHBOARD.md` for
-the Grafana view.
+concurrency setting. The ladder's result shape and the Grafana view it drives are
+documented when that work lands.
+
+> Note: the capacity ladder and the multi-workload `organization-api` example
+> below describe the full format; the scripts that run them aren't part of this
+> build yet. `config/examples/nightly-checks.json` is an illustrative suite, not
+> a runnable one — `config/examples/hcp-smoke.json` is the runnable example.
 
 ---
 
