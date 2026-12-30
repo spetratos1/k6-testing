@@ -1,9 +1,8 @@
 // tfe-ping.js  (k6)
-// Iteration 2.1 — read-only connectivity check. Proves the token, address,
-// private CA, and network egress work BEFORE any iteration creates workspaces or
-// runs. It reads the TFE connection from a suite file (the iteration-1 config
-// layer), validates it, and makes at most two authenticated GETs. It mutates
-// nothing.
+// Read-only connectivity check. Proves the token, address, private CA, and
+// network egress work before anything creates workspaces or runs. It reads the
+// TFE connection from a suite file, validates the suite, and makes at most two
+// authenticated GETs. It mutates nothing.
 //
 //   export TFE_TOKEN=xxxxx            # the var NAMED by tfe.token_env in the suite
 //   export SSL_CERT_FILE=/path/ca.pem # private CA (preferred over tls_no_verify)
@@ -74,8 +73,8 @@ export default function () {
     console.log('note: no defaults.organization in the suite — skipped org visibility check');
   }
 
-  // 3) Admin token presence (used later for the ladder observer). Report only;
-  //    2.1 calls no privileged endpoint.
+  // 3) Admin token presence (used by the ladder observer). Report only — this
+  //    check calls no privileged endpoint.
   if (tfe.run_token_env) {
     console.log(`note: run_token_env=${tfe.run_token_env} is ${client.adminToken ? 'present' : 'NOT SET'} in the environment`);
   }

@@ -16,6 +16,15 @@
     {
       "name": "ping",
       "tags": ["smoke"]
+    },
+    {
+      "name": "lifecycle",
+      "tags": ["smoke"],
+      "k6": {
+        "executor": "per-vu-iterations",
+        "vus": 2,
+        "iterations": 3
+      }
     }
   ]
 }

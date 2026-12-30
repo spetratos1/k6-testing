@@ -1,0 +1,81 @@
+# Architecture
+
+The framework turns a declarative **suite file** into TFE/HCP runs and a result.
+It runs from a jump host with only the k6 binary; everything is plain ES modules
+k6 loads directly.
+
+## Two layers
+
+**The config layer (`lib/config/*`) is pure** — it imports no k6 APIs. It parses a
+suite, validates it against format version 1, and merges `defaults` into each
+scenario to produce an "effective" scenario. Because it's pure, the identical
+code runs inside every k6 entry script and in `tests/config_test.js`, and could
+run anywhere else JavaScript does.
+
+**The runtime layer needs k6 and a reachable TFE.** `lib/tfe.js` is the JSON:API
+client; `lib/tfe/lifecycle.js` performs one run lifecycle; `lib/metrics.js` and
+`lib/k6/summary.js` record and shape results; `lib/util.js` derives durations.
+The entry scripts at the top level wire these together.
+
+## Request path
+
+Every API call goes through one method, `TFEClient.request()`:
+
+- retries 429, 5xx and transport errors with exponential backoff + jitter,
+  honoring `Retry-After`;
+- tags each request with `method + path` where resource IDs are collapsed to
+  `:id`, so metrics don't fan out per workspace/run;
+- never follows cross-origin redirects with the bearer, and never logs it.
+
+The read/workspace/configuration-version/run methods are thin wrappers over it.
+The one exception is the configuration-archive upload, which is a raw `PUT` to a
+pre-signed URL sent without the Authorization header.
+
+## Running a scenario
+
+`scripts/workspace-lifecycle.js`:
+
+1. **init** — read the suite (`open()`), validate it, pick the named scenario,
+   merge defaults, and `export const options` built from the scenario's `k6`
+   block (`lib/config/options.js`). k6 reads `options` once, at init.
+2. **per iteration** — `lib/tfe/lifecycle.js` creates a workspace, uploads the
+   config archive, waits for it to process, creates a run, polls it to a terminal
+   state (confirming the apply when the run pauses for it), derives phase
+   durations, and deletes the workspace. The script records each run into k6
+   metrics and logs a `TFERUN,` row.
+3. **handleSummary** — the only place k6 lets a test write files. It reads k6's
+   aggregated metrics and writes `summary.json`. Per-run rows can't be written
+   here (it sees aggregates, not rows), so they travel as log lines and are
+   assembled into a CSV outside k6.
+
+## Durations
+
+Phase durations come from the run's `status-timestamps`, not from the poll loop —
+the loop only decides *when* to read and *when* to confirm the apply. Subtracting
+the timestamps (plan-queued → planning → planned → confirmed → applying → applied)
+gives TFE's own phase boundaries. Keys that are absent yield `null` rather than a
+guess, so a result never reports a fabricated number.
+
+## Design decisions worth knowing
+
+- **Tokens are referenced by env-var name.** The suite stores the *name*; the
+  secret stays in the environment. This keeps suites shareable and keeps secrets
+  out of logs and results.
+- **One executor table (`lib/config/executors.js`).** Both the merge (which
+  prunes inherited fields that don't apply once a scenario changes executor) and
+  the validator (which rejects fields that don't apply) read it, so they can't
+  disagree.
+- **k6-only.** No post-processing toolchain is assumed; anything that would need
+  one (e.g. assembling the per-run CSV) is a shell one-liner or deferred to the
+  orchestrator.
+
+## Extending it
+
+- **A new kind of test** is a new script under `scripts/` that exports a `default`
+  function (one unit of work) and a `handleSummary` that writes a result. Reuse
+  `lib/tfe/lifecycle.js`, `lib/metrics.js` and `lib/k6/summary.js` so results stay
+  consistent.
+- **A new workload** is a directory under `workload/` packaged as a `.tar.gz` and
+  referenced by a scenario's `configuration`; no code changes.
+- **A different schedule** is a different k6 executor in the scenario's `k6`
+  block; `lib/config/options.js` forwards any executor the format allows.
