@@ -34,30 +34,42 @@ export default function () {
   }
 
   const tfe = suite.tfe;
+  const tokenVar = tfe.token_env || 'TFE_TOKEN';
   const client = new TFEClient({
     address: tfe.address,
-    tokenEnv: tfe.token_env || 'TFE_TOKEN',
+    tokenEnv: tokenVar,
     adminTokenEnv: tfe.run_token_env,
   });
 
-  // 1) Authentication — who am I?
+  // 1) Authentication (authoritative). Works for user, team, and organization
+  //    tokens alike: a team/org token resolves to a synthetic "service user",
+  //    still a 200. Only a 401 means the token itself was rejected.
   const acct = client.accountDetails();
+  if (acct.status === 401) {
+    exec.test.abort(`GET /account/details -> 401 Unauthorized at ${tfe.address}. The token in $${tokenVar} is missing, wrong, or expired.`);
+    return;
+  }
   if (acct.status !== 200) {
-    exec.test.abort(`GET /account/details -> HTTP ${acct.status} at ${tfe.address} (check token in $${tfe.token_env || 'TFE_TOKEN'}, address, and TLS/CA)`);
+    exec.test.abort(`GET /account/details -> HTTP ${acct.status} at ${tfe.address} (unexpected — check the address and network/TLS).`);
     return;
   }
   const who = (acct.json && acct.json.data && acct.json.data.attributes) || {};
-  console.log(`OK  auth: ${who.username || who.email || (acct.json.data && acct.json.data.id) || 'authenticated'} @ ${tfe.address}  (${acct.seconds.toFixed(3)}s)`);
+  const id = acct.json && acct.json.data && acct.json.data.id;
+  console.log(`OK  auth: ${who.username || who.email || id || 'authenticated'} @ ${tfe.address}  (${acct.seconds.toFixed(3)}s)`);
 
-  // 2) Organization visibility — only if the suite names a default org.
+  // 2) Organization visibility (best effort). A team token scoped to workspaces
+  //    may not read org-level details — that is NOT an auth failure, so it is a
+  //    note, not an abort.
   const org = suite.defaults && suite.defaults.organization;
   if (org) {
     const o = client.organization(org);
-    if (o.status !== 200) {
-      exec.test.abort(`GET /organizations/${org} -> HTTP ${o.status} (does it exist and is it visible to this token?)`);
-      return;
+    if (o.status === 200) {
+      console.log(`OK  org:  "${org}" visible  (${o.seconds.toFixed(3)}s)`);
+    } else if (o.status === 403 || o.status === 404) {
+      console.log(`note: GET /organizations/${org} -> ${o.status}. Authenticated, but this token can't read org-level details (common for a team token). It can still reach the workspaces its team has access to.`);
+    } else {
+      console.log(`note: GET /organizations/${org} -> HTTP ${o.status} (unexpected).`);
     }
-    console.log(`OK  org:  "${org}" visible  (${o.seconds.toFixed(3)}s)`);
   } else {
     console.log('note: no defaults.organization in the suite — skipped org visibility check');
   }
@@ -68,5 +80,5 @@ export default function () {
     console.log(`note: run_token_env=${tfe.run_token_env} is ${client.adminToken ? 'present' : 'NOT SET'} in the environment`);
   }
 
-  console.log('ping complete — connectivity and auth OK');
+  console.log('ping complete — authenticated to TFE/HCP OK');
 }

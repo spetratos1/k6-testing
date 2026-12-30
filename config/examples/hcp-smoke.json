@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "test": {
+    "name": "hcp-smoke",
+    "id_prefix": "hcp"
+  },
+  "tfe": {
+    "address": "https://app.terraform.io",
+    "token_env": "TFE_TOKEN"
+  },
+  "defaults": {
+    "organization": "sorips-org1",
+    "script": "scripts/workspace-lifecycle.js"
+  },
+  "scenarios": [
+    {
+      "name": "ping",
+      "tags": ["smoke"]
+    }
+  ]
+}
