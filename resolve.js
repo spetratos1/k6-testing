@@ -47,12 +47,15 @@ export function handleSummary() {
     const s = suite.scenarios[row.index];
     const eff = mergeScenario(suite.defaults, s);
     const cfg = eff.configuration || {};
+    const lad = eff.ladder || {};
     planLines.push([s.name, eff.ladder ? 'ladder' : 'exec', eff.script || ''].join('\t'));
     out[`results/_scn-${RUN_HEX}-${s.name}.env`] = [
       `CONFIG_URL=${shq(cfg.url)}`,
       `CONFIG_FILE=${shq(cfg.file)}`,
       `CONFIG_SHA256=${shq(cfg.sha256)}`,
       `CONFIG_PRESENT=${cfg.url || cfg.file ? 1 : 0}`,
+      `LADDER_CONCURRENCY=${shq(Array.isArray(lad.concurrency) ? lad.concurrency.join(' ') : '')}`,
+      `LADDER_RETURN=${shq(lad.returnToBaseline != null ? String(lad.returnToBaseline) : '')}`,
       '',
     ].join('\n');
   }

@@ -5,10 +5,12 @@
 #   ./run.sh <suite.json> [scenario]
 #
 # Resolves and validates the suite, then runs each runnable scenario in array
-# order: fetch its config archive, guard against leftover workspaces, run it into
-# results/<run-id>/<scenario>/, assemble runs.csv, tear its workspaces down.
-# Finally writes results/<run-id>/suite.json. Naming a scenario runs just that
-# one. Exits non-zero if any scenario failed.
+# order. An executor scenario runs once; a ladder scenario runs once per
+# concurrency step (plus its return-to-baseline). Each scenario fetches its
+# config archive, guards against leftover workspaces, runs into
+# results/<run-id>/<scenario>/, assembles runs.csv, and tears its workspaces
+# down. Finally writes results/<run-id>/suite.json. Naming a scenario runs just
+# that one. Exits non-zero if any scenario failed.
 #
 # Requires: k6, bash (3.2+), curl, openssl, tar, and sha256sum or shasum.
 # Env:
@@ -79,65 +81,96 @@ RAN=()
 SKIPPED=()
 SUITE_FAILED=0
 
-# Run one executor scenario: archive -> guard -> run -> runs.csv -> teardown.
-run_scenario() {
-  local name="$1" script="$2"
-  local dir="$RESULT_ROOT_ABS/$name" log
-  mkdir -p "$dir"
-  log="$dir/test.log"
-  echo "== $name =="
+# ---- per-scenario helpers (set/use SCRIPT_ABS, ARCHIVE; read CONFIG_*/LADDER_*) ----
 
-  local script_abs
-  if [ -f "$SUITE_DIR/$script" ]; then script_abs="$SUITE_DIR/$script"
-  elif [ -f "$ROOT_DIR/$script" ]; then script_abs="$ROOT_DIR/$script"
-  else echo "   script not found: $script" >&2; SUITE_FAILED=1; return; fi
+resolve_script() {   # $1=script path from the plan -> SCRIPT_ABS
+  if [ -f "$SUITE_DIR/$1" ]; then SCRIPT_ABS="$SUITE_DIR/$1"
+  elif [ -f "$ROOT_DIR/$1" ]; then SCRIPT_ABS="$ROOT_DIR/$1"
+  else return 1; fi
+}
 
-  # Config archive: override, else the scenario's url/file, else bundled workload/hello.
-  # shellcheck disable=SC1090
-  source "results/_scn-${RUN_HEX}-${name}.env"   # CONFIG_URL/FILE/SHA256/PRESENT
-  local tarball="${TARBALL_PATH:-}"
-  if [ -z "$tarball" ]; then
+# Resolve the config archive -> ARCHIVE. Uses CONFIG_* already sourced from the
+# scenario's _scn env. Override, else url/file, else the bundled workload/hello.
+fetch_archive() {    # $1=dir
+  local dir="$1"
+  ARCHIVE="${TARBALL_PATH:-}"
+  if [ -z "$ARCHIVE" ]; then
     if [ "${CONFIG_PRESENT:-0}" = "1" ] && [ -n "${CONFIG_URL:-}" ]; then
-      tarball="$dir/config.tar.gz"
-      curl -fsSL ${ARTIFACTORY_TOKEN:+-H "Authorization: Bearer $ARTIFACTORY_TOKEN"} -o "$tarball" "$CONFIG_URL"
+      ARCHIVE="$dir/config.tar.gz"
+      curl -fsSL ${ARTIFACTORY_TOKEN:+-H "Authorization: Bearer $ARTIFACTORY_TOKEN"} -o "$ARCHIVE" "$CONFIG_URL"
     elif [ "${CONFIG_PRESENT:-0}" = "1" ] && [ -n "${CONFIG_FILE:-}" ]; then
       local src="$SUITE_DIR/$CONFIG_FILE"
-      if [ -d "$src" ]; then tarball="$dir/config.tar.gz"; tar -czf "$tarball" -C "$src" .; else tarball="$src"; fi
+      if [ -d "$src" ]; then ARCHIVE="$dir/config.tar.gz"; tar -czf "$ARCHIVE" -C "$src" .; else ARCHIVE="$src"; fi
     else
-      tarball="$dir/config.tar.gz"; tar -czf "$tarball" -C "$ROOT_DIR/workload/hello" .
+      ARCHIVE="$dir/config.tar.gz"; tar -czf "$ARCHIVE" -C "$ROOT_DIR/workload/hello" .
     fi
   fi
-  if [ -n "${CONFIG_SHA256:-}" ]; then
-    sha256_check "$CONFIG_SHA256" "$tarball" || { echo "   archive sha256 mismatch" >&2; SUITE_FAILED=1; return; }
-  fi
+  [ -z "${CONFIG_SHA256:-}" ] || sha256_check "$CONFIG_SHA256" "$ARCHIVE"
+}
 
-  # Guard against another run's leftover workspaces (per scenario, as orgs can differ).
-  if ! k6 run cleanup.js -e SUITE_FILE="$SUITE_ABS" -e SUITE_ID="$SUITE_ID" -e SCENARIO="$name" \
-        -e RESULT_DIR="$dir" -e MODE=guard >"$dir/guard.log" 2>&1; then
-    echo "   startup guard failed:" >&2; tail -n 3 "$dir/guard.log" >&2; SUITE_FAILED=1; return
-  fi
+guard() {            # $1=name $2=dir
+  k6 run cleanup.js -e SUITE_FILE="$SUITE_ABS" -e SUITE_ID="$SUITE_ID" -e SCENARIO="$1" \
+    -e RESULT_DIR="$2" -e MODE=guard >"$2/guard.log" 2>&1
+}
 
-  set +e
-  k6 run "$script_abs" \
-    -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$name" -e SUITE_ID="$SUITE_ID" \
-    -e RESULT_DIR="$dir" -e TARBALL_PATH="$tarball" \
-    >>"$log" 2>&1
-  local rc=$?
-  set -e
-  [ "$rc" -eq 0 ] || { echo "   scenario exited non-zero ($rc) — see $log" >&2; SUITE_FAILED=1; }
+teardown() {         # $1=name $2=dir
+  if [ "${KEEP:-0}" = "1" ]; then echo "   KEEP=1 — leaving workspaces"; return; fi
+  k6 run cleanup.js -e SUITE_FILE="$SUITE_ABS" -e SUITE_ID="$SUITE_ID" -e SCENARIO="$1" \
+    -e RESULT_DIR="$2" -e MODE=cleanup >>"$2/cleanup.log" 2>&1 || true
+}
 
+runs_csv() {         # $1=log $2=out
   {
     echo 'scenario,vu,seq,workspace,run_id,outcome,has_changes,plan_queue_sec,plan_sec,apply_queue_sec,apply_sec,run_sec,timed_out,deleted'
-    grep -oE 'TFERUN,[^ ]+' "$log" 2>/dev/null | sed 's/^TFERUN,//' || true
-  } > "$dir/runs.csv"
+    grep -oE 'TFERUN,[^ ]+' "$1" 2>/dev/null | sed 's/^TFERUN,//' || true
+  } > "$2"
+}
 
-  if [ "${KEEP:-0}" = "1" ]; then
-    echo "   KEEP=1 — leaving workspaces"
-  else
-    k6 run cleanup.js -e SUITE_FILE="$SUITE_ABS" -e SUITE_ID="$SUITE_ID" -e SCENARIO="$name" \
-      -e RESULT_DIR="$dir" -e MODE=cleanup >>"$dir/cleanup.log" 2>&1 || true
-  fi
-  RAN+=("$name")
+# Common setup for a scenario: result dir, script, archive, guard. Returns 1 if
+# the scenario can't start. On success sets DIR, LOG, SCRIPT_ABS, ARCHIVE.
+begin_scenario() {   # $1=name $2=script
+  DIR="$RESULT_ROOT_ABS/$1"; LOG="$DIR/test.log"
+  mkdir -p "$DIR"
+  resolve_script "$2" || { echo "   script not found: $2" >&2; return 1; }
+  # shellcheck disable=SC1090
+  source "results/_scn-${RUN_HEX}-$1.env"   # CONFIG_* and LADDER_*
+  fetch_archive "$DIR" || { echo "   archive sha256 mismatch" >&2; return 1; }
+  guard "$1" "$DIR" || { echo "   startup guard failed:" >&2; tail -n 3 "$DIR/guard.log" >&2; return 1; }
+}
+
+run_exec() {         # $1=name $2=script
+  echo "== $1 =="
+  begin_scenario "$1" "$2" || { SUITE_FAILED=1; return; }
+  set +e
+  k6 run "$SCRIPT_ABS" -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
+    -e RESULT_DIR="$DIR" -e TARBALL_PATH="$ARCHIVE" >>"$LOG" 2>&1
+  local rc=$?
+  set -e
+  [ "$rc" -eq 0 ] || { echo "   scenario exited non-zero ($rc) — see $LOG" >&2; SUITE_FAILED=1; }
+  runs_csv "$LOG" "$DIR/runs.csv"
+  teardown "$1" "$DIR"
+  RAN+=("$1")
+}
+
+run_ladder_step() {  # $1=name $2=step $3=label
+  echo "   step c=$2 ($3)"
+  set +e
+  k6 run "$SCRIPT_ABS" -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
+    -e RESULT_DIR="$DIR" -e TARBALL_PATH="$ARCHIVE" -e LADDER_STEP="$2" -e STEP_LABEL="$3" >>"$LOG" 2>&1
+  local rc=$?
+  set -e
+  [ "$rc" -eq 0 ] || { echo "   step $3 exited non-zero ($rc) — see $LOG" >&2; SUITE_FAILED=1; }
+}
+
+run_ladder() {       # $1=name $2=script
+  echo "== $1 (ladder) =="
+  begin_scenario "$1" "$2" || { SUITE_FAILED=1; return; }
+  [ -n "${LADDER_CONCURRENCY:-}" ] || { echo "   no concurrency steps" >&2; SUITE_FAILED=1; return; }
+  for step in $LADDER_CONCURRENCY; do run_ladder_step "$1" "$step" "$step"; done
+  [ -z "${LADDER_RETURN:-}" ] || run_ladder_step "$1" "$LADDER_RETURN" "baseline-return"
+  runs_csv "$LOG" "$DIR/runs.csv"
+  teardown "$1" "$DIR"
+  RAN+=("$1")
 }
 
 # 2. Loop the scenarios in order.
@@ -146,12 +179,11 @@ for line in "${PLAN[@]}"; do
   NAME="$(printf '%s' "$line" | cut -f1)"
   TYPE="$(printf '%s' "$line" | cut -f2)"
   SCRIPT="$(printf '%s' "$line" | cut -f3)"
-  if [ "$TYPE" != "exec" ]; then
-    echo "== $NAME ($TYPE) == skipped — only executor scenarios are supported here"
-    SKIPPED+=("$NAME")
-    continue
-  fi
-  run_scenario "$NAME" "$SCRIPT"
+  case "$TYPE" in
+    exec)   run_exec "$NAME" "$SCRIPT" ;;
+    ladder) run_ladder "$NAME" "$SCRIPT" ;;
+    *)      echo "== $NAME ($TYPE) == skipped — unknown scenario type"; SKIPPED+=("$NAME") ;;
+  esac
 done
 
 # 3. Roll the per-scenario results up into suite.json.

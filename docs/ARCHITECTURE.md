@@ -61,6 +61,11 @@ the scenario, assembles `runs.csv` from the logged `TFERUN,` lines, and runs
 `run.sh` exits non-zero at the end if any failed. Finally `suite-index.js` reads
 each scenario's `summary.json` and writes `suite.json`.
 
+A ladder scenario is driven differently: `run.sh` runs its script once per
+`concurrency` step (plus the return-to-baseline) under `constant-vus`, and each
+step writes its own `step-<label>.json`. Folding those per-step files into one
+ladder result is a separate analysis step.
+
 The division of labor is deliberate: k6 can't create directories (its
 `handleSummary` only writes files), so `resolve.js` writes only flat files and
 `run.sh` does every `mkdir -p`. That's why the result directory always exists by

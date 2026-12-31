@@ -23,7 +23,7 @@ import { TFEClient } from '../lib/tfe.js';
 import * as M from '../lib/metrics.js';
 import { parseDurationSeconds, workspaceName } from '../lib/util.js';
 import { runLifecycle } from '../lib/tfe/lifecycle.js';
-import { buildScenarioOptions } from '../lib/config/options.js';
+import { buildOptions } from '../lib/config/options.js';
 import { summarizeLifecycle, runCsvRow } from '../lib/k6/summary.js';
 
 const SUITE_FILE = __ENV.SUITE_FILE || 'config/examples/hcp-smoke.json';
@@ -39,6 +39,12 @@ const NAME = EFF ? EFF.name : (__ENV.SCENARIO_NAME || 'scenario');
 // Pass RESULT_DIR to write into a directory the caller has already created.
 const SUMMARY_PATH = __ENV.RESULT_DIR ? `${__ENV.RESULT_DIR}/summary.json` : `${NAME}-summary.json`;
 const EFFECTIVE_PATH = __ENV.RESULT_DIR ? `${__ENV.RESULT_DIR}/effective.json` : `${NAME}-effective.json`;
+// Ladder mode: when run.sh drives a ladder, it invokes this script once per
+// concurrency step with LADDER_STEP set. The step writes its own step-<label>.json.
+const LADDER_STEP = (__ENV.LADDER_STEP != null && __ENV.LADDER_STEP !== '') ? Number(__ENV.LADDER_STEP) : null;
+const IS_LADDER = LADDER_STEP != null;
+const STEP_LABEL = __ENV.STEP_LABEL || (IS_LADDER ? String(LADDER_STEP) : NAME);
+const STEP_PATH = __ENV.RESULT_DIR ? `${__ENV.RESULT_DIR}/step-${STEP_LABEL}.json` : `${NAME}-step-${STEP_LABEL}.json`;
 // Run id supplied by the orchestrator; for a standalone run it falls back to the
 // suite's id_prefix so workspaces are still recognizably this framework's.
 const SUITE_ID = __ENV.SUITE_ID || (suite.test && suite.test.id_prefix) || 'latest';
@@ -58,8 +64,13 @@ const runVars = Object.entries((EFF && EFF.configuration && EFF.configuration.ru
 const TF_VERSION = EFF && EFF.configuration && EFF.configuration.terraform_version;
 const seqByVu = {};
 
-export const options = (EFF && EFF.k6)
-  ? buildScenarioOptions(EFF, { scenarioName: NAME, tlsNoVerify: !!(suite.tfe && suite.tfe.tls_no_verify) })
+export const options = EFF
+  ? buildOptions(EFF, {
+    scenarioName: NAME,
+    tlsNoVerify: !!(suite.tfe && suite.tfe.tls_no_verify),
+    ladderStep: LADDER_STEP,
+    ladderLabel: STEP_LABEL,
+  })
   : { vus: 1, iterations: 1 };
 
 export default function () {
@@ -72,7 +83,11 @@ export default function () {
   const vu = exec.vu.idInTest;
   seqByVu[vu] = (seqByVu[vu] || 0) + 1;
   const seq = seqByVu[vu];
-  const wsName = workspaceName(SUITE_ID, NAME, vu, seq, Math.floor(Math.random() * 46656).toString(36));
+  const rand = Math.floor(Math.random() * 46656).toString(36);
+  // In ladder mode each step is a separate k6 run, so include the step label in
+  // the name to keep it unique across steps (the scenario prefix is unchanged, so
+  // teardown still matches every step's workspaces).
+  const wsName = workspaceName(SUITE_ID, NAME, vu, seq, IS_LADDER ? `${STEP_LABEL}-${rand}` : rand);
 
   M.runsCreated.add(1);
   const rec = runLifecycle({
@@ -100,12 +115,21 @@ export default function () {
 }
 
 export function handleSummary(data) {
-  const windowSec = data.state && data.state.testRunDurationMs ? data.state.testRunDurationMs / 1000 : null;
-  const summary = summarizeLifecycle(data, {
-    label: NAME, kind: 'scenario', windowSec,
-    tfe: { address: suite.tfe && suite.tfe.address, organization: EFF && EFF.organization },
-  });
+  const tfe = { address: suite.tfe && suite.tfe.address, organization: EFF && EFF.organization };
   const out = {};
+
+  if (IS_LADDER) {
+    const dwellSec = EFF && EFF.ladder ? parseDurationSeconds(EFF.ladder.dwell || '2m') : null;
+    const s = summarizeLifecycle(data, { label: NAME, kind: 'ladder_step', windowSec: dwellSec, tfe });
+    s.step = STEP_LABEL;
+    s.stage_concurrency = LADDER_STEP;
+    out[STEP_PATH] = JSON.stringify(s, null, 2);
+    out.stdout = `step ${STEP_LABEL} (c=${LADDER_STEP}): created=${s.runs.created} completed=${s.runs.completed} failed=${s.runs.failed} -> ${STEP_PATH}\n`;
+    return out;
+  }
+
+  const windowSec = data.state && data.state.testRunDurationMs ? data.state.testRunDurationMs / 1000 : null;
+  const summary = summarizeLifecycle(data, { label: NAME, kind: 'scenario', windowSec, tfe });
   out[SUMMARY_PATH] = JSON.stringify(summary, null, 2);
   if (EFF) out[EFFECTIVE_PATH] = JSON.stringify(EFF, null, 2);
   out.stdout = `scenario ${NAME}: created=${summary.runs.created} completed=${summary.runs.completed} failed=${summary.runs.failed} -> ${SUMMARY_PATH}\n`;

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "test": {
+    "name": "ladder-demo",
+    "id_prefix": "lad"
+  },
+  "tfe": {
+    "address": "https://app.terraform.io",
+    "token_env": "TFE_TOKEN"
+  },
+  "defaults": {
+    "organization": "sorips-org1",
+    "script": "scripts/workspace-lifecycle.js",
+    "ladder": {
+      "dwell": "30s",
+      "gracefulStop": "2m",
+      "abortFailureRate": 0.2,
+      "signals": {
+        "throughput_gain_floor_pct": 10,
+        "p95_run_duration_rise_pct": 50,
+        "failure_rate_pct": 2
+      },
+      "observed": {
+        "tfe_capacity_concurrency": 10,
+        "terraform_enterprise_replicas": 2
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "name": "capacity",
+      "tags": ["ladder"],
+      "ladder": {
+        "concurrency": [1, 2, 3],
+        "returnToBaseline": 1
+      }
+    }
+  ]
+}

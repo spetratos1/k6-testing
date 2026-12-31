@@ -40,6 +40,7 @@ config/
   suite.schema.json           JSON Schema (editor hints; validate.js is authoritative)
   examples/hcp-smoke.json     HCP Terraform example (app.terraform.io)
   examples/workloads.json     two scenarios on different workloads
+  examples/ladder.json        capacity-ladder example
   examples/nightly-checks.json
 workload/hello/               provider-free no-op Terraform config (one resource)
 workload/two-files/           heavier provider-free config (resource_count resources)
@@ -105,15 +106,28 @@ its own variables and Terraform version:
 ./run.sh config/examples/workloads.json
 ```
 
+A **capacity ladder** reruns a scenario's script at rising concurrency steps.
+`config/examples/ladder.json` runs steps `[1, 2, 3]` plus a return-to-baseline,
+each `constant-vus` for the `dwell`, writing a `step-<n>.json` per step:
+
+```bash
+./run.sh config/examples/ladder.json
+```
+
+(The knee analysis that turns those per-step files into a single ladder result is
+the next step of the work — see the roadmap.)
+
 The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 (it's what `run.sh` runs); see its header for the env it expects.
 
 ## Roadmap
 
 Landed: the config foundation, the TFE client, the read-only ping, one run
-lifecycle, config-defined scenarios (single and multi-workload), and the `run.sh`
-orchestrator running a whole suite in order with a `suite.json` rollup (see
-`CHANGELOG.md`). Next: the capacity ladder, and Grafana/observability wiring.
+lifecycle, config-defined scenarios (single and multi-workload), the `run.sh`
+orchestrator running a whole suite with a `suite.json` rollup, and a capacity
+ladder that executes its concurrency steps (see `CHANGELOG.md`). Next for the
+ladder: knee analysis and a merged result, early-stop, and the achieved-concurrency
+observer — then Grafana/observability wiring.
 
 ## Security notes
 

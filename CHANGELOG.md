@@ -3,6 +3,19 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 4.1 — capacity ladder: steps execute
+
+- `lib/config/options.js`: `buildLadderStepOptions` (one `constant-vus` step with
+  an `abortFailureRate` threshold) and a `buildOptions` dispatcher.
+- `scripts/workspace-lifecycle.js`: ladder mode — when invoked with a step, it
+  holds that concurrency for the dwell and writes `step-<label>.json`.
+- `run.sh`: runs a ladder scenario by looping its `concurrency` steps (plus the
+  return-to-baseline) instead of skipping it; shared archive/guard/teardown
+  helpers now back both executor and ladder scenarios.
+- `resolve.js`: emits each ladder scenario's concurrency and return-to-baseline.
+- Added `config/examples/ladder.json`. No knee analysis or merged result yet —
+  that is the next ladder slice.
+
 ## Per-scenario workloads (verification + terraform_version)
 
 - Confirmed each scenario can drive its own workload: `configuration` (archive via
