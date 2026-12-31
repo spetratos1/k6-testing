@@ -30,6 +30,29 @@
         "vus": 2,
         "iterations": 3
       }
+    },
+    {
+      "name": "api",
+      "tags": ["smoke"],
+      "script": "scripts/organization-api.js",
+      "k6": {
+        "scenarios": {
+          "projects": {
+            "executor": "constant-vus",
+            "exec": "listProjects",
+            "vus": 2,
+            "duration": "15s",
+            "tags": { "resource": "projects" }
+          },
+          "workspaces": {
+            "executor": "constant-vus",
+            "exec": "listWorkspaces",
+            "vus": 2,
+            "duration": "15s",
+            "tags": { "resource": "workspaces" }
+          }
+        }
+      }
     }
   ]
 }

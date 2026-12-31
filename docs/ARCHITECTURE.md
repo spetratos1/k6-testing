@@ -92,7 +92,9 @@ guess, so a result never reports a fabricated number.
 - **A new kind of test** is a new script under `scripts/` that exports a `default`
   function (one unit of work) and a `handleSummary` that writes a result. Reuse
   `lib/tfe/lifecycle.js`, `lib/metrics.js` and `lib/k6/summary.js` so results stay
-  consistent.
+  consistent. A script can export several functions (as `organization-api.js`
+  does); a multi-workload scenario names them per workload via `exec`, and k6
+  runs the workloads concurrently.
 - **A new workload** is a directory under `workload/` packaged as a `.tar.gz` and
   referenced by a scenario's `configuration`; no code changes.
 - **A different schedule** is a different k6 executor in the scenario's `k6`

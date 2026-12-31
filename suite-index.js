@@ -20,7 +20,7 @@ function row(name) {
   if (!s) return { name, status: 'no-result' };
   const r = { name, kind: s.kind || 'scenario' };
   if (s.runs) { r.runs = s.runs; r.status = (s.runs.failed === 0 && s.runs.completed > 0) ? 'ok' : 'failed'; }
-  else if (s.api) { r.api = { requests: s.api.requests, status_429: s.api.status_429 }; r.status = 'ok'; }
+  else if (s.api) { r.api = { requests: s.api.requests, status_429: s.api.status_429 }; r.status = s.api.check_failed_rate ? 'failed' : 'ok'; }
   else r.status = 'ok';
   return r;
 }

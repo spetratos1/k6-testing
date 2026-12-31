@@ -3,6 +3,31 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## Per-scenario workloads (verification + terraform_version)
+
+- Confirmed each scenario can drive its own workload: `configuration` (archive via
+  `url`/`file`, plus `run_variables`) is merged per scenario, resolved to that
+  scenario's archive by `run.sh`, and applied to its run.
+- Wired `configuration.terraform_version` onto the workspace (`createWorkspace`);
+  it was validated and merged but previously ignored.
+- Added `workload/two-files` (a heavier provider-free config driven by
+  `resource_count`) and `config/examples/workloads.json` demonstrating two
+  scenarios on different workloads with different variables and Terraform versions.
+
+## 3.3 — multi-workload scenarios
+
+- `lib/config/options.js`: the multi-workload form (`k6.scenarios`) now builds one
+  k6 scenario per named workload (run concurrently); single-workload unchanged.
+- `scripts/organization-api.js`: read-only API-check workload exporting
+  `listOrganizations` / `listProjects` / `listWorkspaces`, each recording latency
+  and a 200 check. No workspaces, nothing to guard or tear down.
+- `lib/metrics.js`: API latency Trend and check-failure Rate.
+- `scripts/workspace-lifecycle.js`: the multi-workload guard is gone (the form is
+  supported now).
+- `suite-index.js`: an API scenario with a non-zero check-failure rate is marked
+  failed.
+- Example gains an `api` scenario (concurrent list-projects + list-workspaces).
+
 ## 3.2 — full suite
 
 - `run.sh`: runs every runnable scenario in array order (or a single named one),

@@ -22,6 +22,7 @@ suite-index.js                  roll per-scenario results up into suite.json (k6
 validate-suite.js               validate a suite + print the run plan (offline, no TFE)
 tfe-ping.js                     read-only TFE/HCP connectivity + auth check
 scripts/workspace-lifecycle.js  run a config-defined lifecycle scenario -> summary.json
+scripts/organization-api.js     read-only API checks (single or multi-workload) -> summary.json
 tests/config_test.js            self-test for the config layer (merge + validate)
 lib/
   config/
@@ -38,8 +39,10 @@ lib/
 config/
   suite.schema.json           JSON Schema (editor hints; validate.js is authoritative)
   examples/hcp-smoke.json     HCP Terraform example (app.terraform.io)
+  examples/workloads.json     two scenarios on different workloads
   examples/nightly-checks.json
-workload/hello/               provider-free no-op Terraform config for smoke runs
+workload/hello/               provider-free no-op Terraform config (one resource)
+workload/two-files/           heavier provider-free config (resource_count resources)
 docs/                         ARCHITECTURE.md, CONFIG.md
 ```
 
@@ -80,6 +83,7 @@ export TFE_TOKEN=xxxxx
 #      suite.json              index across scenarios
 #      smoke/     { summary.json, runs.csv, effective.json, test.log, guard/cleanup.json }
 #      lifecycle/ { ... }
+#      api/       { summary.json, ... }   read-only API checks (no workspaces)
 ```
 
 - Name a scenario to run just that one: `./run.sh config/examples/hcp-smoke.json lifecycle`.
@@ -91,15 +95,25 @@ export TFE_TOKEN=xxxxx
 - `run.sh` exits non-zero if any scenario failed. A scenario type it can't run yet
   (a ladder) is recorded as `skipped`, not run.
 
+Each scenario can use its own workload: its `configuration` (archive via `url` or
+`file`, plus `run_variables` and `terraform_version`) is merged over `defaults`
+and resolved per scenario. `config/examples/workloads.json` shows it — a `light`
+scenario on `workload/hello` and a `heavy` one on `workload/two-files`, each with
+its own variables and Terraform version:
+
+```bash
+./run.sh config/examples/workloads.json
+```
+
 The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 (it's what `run.sh` runs); see its header for the env it expects.
 
 ## Roadmap
 
 Landed: the config foundation, the TFE client, the read-only ping, one run
-lifecycle, config-defined scenarios, and the `run.sh` orchestrator running a whole
-suite in order with a `suite.json` rollup (see `CHANGELOG.md`). Next: multi-workload
-scenarios, the capacity ladder, and Grafana/observability wiring.
+lifecycle, config-defined scenarios (single and multi-workload), and the `run.sh`
+orchestrator running a whole suite in order with a `suite.json` rollup (see
+`CHANGELOG.md`). Next: the capacity ladder, and Grafana/observability wiring.
 
 ## Security notes
 

@@ -55,16 +55,16 @@ const client = new TFEClient({
 });
 const runVars = Object.entries((EFF && EFF.configuration && EFF.configuration.run_variables) || {})
   .map(([key, value]) => ({ key, value: String(value) }));
+const TF_VERSION = EFF && EFF.configuration && EFF.configuration.terraform_version;
 const seqByVu = {};
 
-export const options = (EFF && EFF.k6 && !EFF.k6.scenarios)
+export const options = (EFF && EFF.k6)
   ? buildScenarioOptions(EFF, { scenarioName: NAME, tlsNoVerify: !!(suite.tfe && suite.tfe.tls_no_verify) })
   : { vus: 1, iterations: 1 };
 
 export default function () {
   if (validation.errors.length) { for (const e of validation.errors) console.log(`error: ${e}`); exec.test.abort(`suite ${SUITE_FILE} is invalid`); return; }
   if (!EFF) { exec.test.abort(`scenario "${__ENV.SCENARIO_NAME}" not found in ${SUITE_FILE}`); return; }
-  if (EFF.k6 && EFF.k6.scenarios) { exec.test.abort(`scenario "${NAME}" uses the multi-workload form, which isn't supported yet`); return; }
   if (!tarball) { exec.test.abort('set -e TARBALL_PATH=<absolute path to a .tar.gz> (tar -czf /tmp/hello.tar.gz -C workload/hello .)'); return; }
   const org = EFF.organization;
   if (!org) { exec.test.abort(`scenario "${NAME}" has no organization (set defaults.organization)`); return; }
@@ -77,7 +77,7 @@ export default function () {
   M.runsCreated.add(1);
   const rec = runLifecycle({
     client, org, wsName,
-    executionMode: 'remote', autoApply: false,
+    executionMode: 'remote', autoApply: false, terraformVersion: TF_VERSION,
     tarball, runVars, cleanup: !KEEP,
     message: `k6 ${NAME}`,
     pollIntervalSec: POLL_S, deadlineSec: DEADLINE_S,

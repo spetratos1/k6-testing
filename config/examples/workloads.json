@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "test": {
+    "name": "workloads-demo",
+    "id_prefix": "wl"
+  },
+  "tfe": {
+    "address": "https://app.terraform.io",
+    "token_env": "TFE_TOKEN"
+  },
+  "defaults": {
+    "organization": "sorips-org1",
+    "script": "scripts/workspace-lifecycle.js",
+    "k6": {
+      "executor": "per-vu-iterations",
+      "vus": 1,
+      "iterations": 1
+    }
+  },
+  "scenarios": [
+    {
+      "name": "light",
+      "configuration": {
+        "file": "../../workload/hello",
+        "terraform_version": "1.9.8",
+        "run_variables": { "nonce": "light-run" }
+      }
+    },
+    {
+      "name": "heavy",
+      "configuration": {
+        "file": "../../workload/two-files",
+        "terraform_version": "1.10.3",
+        "run_variables": { "resource_count": 5 }
+      }
+    }
+  ]
+}
