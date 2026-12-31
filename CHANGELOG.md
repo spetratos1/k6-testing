@@ -3,6 +3,17 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 4.2 — capacity ladder: knee analysis + merged result
+
+- `lib/knee.js`: scores the steps and finds the knee (lowest concurrency where a
+  saturation signal trips), the limiting signal, the confirming step, and the
+  safe operating concurrency. Pure.
+- `ladder-merge.js`: folds the per-step files into one `summary.json` — stages,
+  knee result, ceiling interpretation, and return-to-baseline drift. `run.sh`
+  runs it after the steps.
+- `suite-index.js`: ladder scenarios now report a knee / safe row.
+- `tests/knee_test.js`: self-test for the analysis.
+
 ## 4.1 — capacity ladder: steps execute
 
 - `lib/config/options.js`: `buildLadderStepOptions` (one `constant-vus` step with

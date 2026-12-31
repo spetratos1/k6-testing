@@ -168,6 +168,10 @@ run_ladder() {       # $1=name $2=script
   [ -n "${LADDER_CONCURRENCY:-}" ] || { echo "   no concurrency steps" >&2; SUITE_FAILED=1; return; }
   for step in $LADDER_CONCURRENCY; do run_ladder_step "$1" "$step" "$step"; done
   [ -z "${LADDER_RETURN:-}" ] || run_ladder_step "$1" "$LADDER_RETURN" "baseline-return"
+  # Fold the per-step files into one ladder summary.json (knee analysis).
+  k6 run ladder-merge.js -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
+    -e RESULT_DIR="$DIR" -e STEP_LABELS="$LADDER_CONCURRENCY" >>"$LOG" 2>&1 \
+    || echo "   ladder merge failed — per-step files remain in $DIR" >&2
   runs_csv "$LOG" "$DIR/runs.csv"
   teardown "$1" "$DIR"
   RAN+=("$1")

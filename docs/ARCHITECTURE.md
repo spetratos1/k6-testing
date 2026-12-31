@@ -63,8 +63,10 @@ each scenario's `summary.json` and writes `suite.json`.
 
 A ladder scenario is driven differently: `run.sh` runs its script once per
 `concurrency` step (plus the return-to-baseline) under `constant-vus`, and each
-step writes its own `step-<label>.json`. Folding those per-step files into one
-ladder result is a separate analysis step.
+step writes its own `step-<label>.json`. `ladder-merge.js` then scores those with
+`lib/knee.js` and writes one `summary.json` — the knee (lowest concurrency where
+a saturation signal trips), the safe operating concurrency, where that falls
+against the configured ceiling, and the return-to-baseline drift.
 
 The division of labor is deliberate: k6 can't create directories (its
 `handleSummary` only writes files), so `resolve.js` writes only flat files and

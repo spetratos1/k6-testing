@@ -19,11 +19,13 @@ run.sh                          orchestrate a suite: resolve → run each scenar
 resolve.js                      validate a suite + hand run.sh its plan (k6)
 cleanup.js                      workspace startup guard / teardown (k6)
 suite-index.js                  roll per-scenario results up into suite.json (k6)
+ladder-merge.js                 fold a ladder's per-step files into one summary.json (k6)
 validate-suite.js               validate a suite + print the run plan (offline, no TFE)
 tfe-ping.js                     read-only TFE/HCP connectivity + auth check
 scripts/workspace-lifecycle.js  run a config-defined lifecycle scenario -> summary.json
 scripts/organization-api.js     read-only API checks (single or multi-workload) -> summary.json
 tests/config_test.js            self-test for the config layer (merge + validate)
+tests/knee_test.js              self-test for the ladder knee analysis
 lib/
   config/
     load.js      parse + scenario selection (enabled / tags)
@@ -34,6 +36,7 @@ lib/
   tfe.js         TFE/HCP JSON:API client (request core + methods)
   tfe/lifecycle.js  one run lifecycle: workspace -> config version -> run -> delete
   util.js        run states + phase-duration derivation from status-timestamps
+  knee.js        capacity-ladder analysis (knee / safe operating concurrency)
   metrics.js     custom k6 metrics
   k6/summary.js  handleSummary result shaping + per-run CSV rows
 config/
@@ -58,6 +61,7 @@ Offline — no TFE:
 ```bash
 k6 run validate-suite.js -e SUITE_FILE=config/examples/nightly-checks.json -e TAGS=nightly
 k6 run tests/config_test.js        # config-layer self-tests; non-zero exit on failure
+k6 run tests/knee_test.js          # ladder knee-analysis self-tests
 ```
 
 Connectivity check — needs a reachable TFE/HCP and a suite file. The token is read
@@ -108,14 +112,17 @@ its own variables and Terraform version:
 
 A **capacity ladder** reruns a scenario's script at rising concurrency steps.
 `config/examples/ladder.json` runs steps `[1, 2, 3]` plus a return-to-baseline,
-each `constant-vus` for the `dwell`, writing a `step-<n>.json` per step:
+each `constant-vus` for the `dwell`:
 
 ```bash
 ./run.sh config/examples/ladder.json
 ```
 
-(The knee analysis that turns those per-step files into a single ladder result is
-the next step of the work — see the roadmap.)
+Each step writes a `step-<n>.json`, then those are folded into one `summary.json`
+with the knee analysis — the lowest concurrency where a saturation `signal`
+trips (throughput plateau, p95 run-duration rise, or failure rate), the safe
+operating concurrency below it, where that falls relative to the configured
+ceiling, and the return-to-baseline drift.
 
 The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 (it's what `run.sh` runs); see its header for the env it expects.
@@ -125,9 +132,9 @@ The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 Landed: the config foundation, the TFE client, the read-only ping, one run
 lifecycle, config-defined scenarios (single and multi-workload), the `run.sh`
 orchestrator running a whole suite with a `suite.json` rollup, and a capacity
-ladder that executes its concurrency steps (see `CHANGELOG.md`). Next for the
-ladder: knee analysis and a merged result, early-stop, and the achieved-concurrency
-observer — then Grafana/observability wiring.
+ladder that executes its concurrency steps and analyzes them into a knee result
+(see `CHANGELOG.md`). Next for the ladder: early-stop once the knee is confirmed,
+and the achieved-concurrency observer — then Grafana/observability wiring.
 
 ## Security notes
 
