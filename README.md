@@ -15,6 +15,9 @@ suite format, and `CHANGELOG.md` for what has landed.
 ## Layout
 
 ```
+run.sh                          orchestrate one scenario from a suite: resolve → run → clean up
+resolve.js                      validate a suite + hand run.sh its plan (k6)
+cleanup.js                      workspace startup guard / teardown (k6)
 validate-suite.js               validate a suite + print the run plan (offline, no TFE)
 tfe-ping.js                     read-only TFE/HCP connectivity + auth check
 scripts/workspace-lifecycle.js  run a config-defined lifecycle scenario -> summary.json
@@ -64,35 +67,34 @@ k6 run tfe-ping.js -e SUITE_FILE=config/examples/hcp-smoke.json
 
 Run a scenario and write a result — creates and destroys workspaces, so
 `TFE_TOKEN` needs create / queue-plan / apply / delete rights (an owners-team or
-user token). Pass `SUITE_FILE` and `TARBALL_PATH` as absolute paths:
+user token). `run.sh` handles the whole flow: it resolves the suite, packages the
+config archive (the bundled `workload/hello` when a scenario names none), guards
+against another run's leftover workspaces, runs the scenario, assembles
+`runs.csv`, and tears its workspaces down.
 
 ```bash
-tar -czf /tmp/hello.tar.gz -C workload/hello .
-k6 run scripts/workspace-lifecycle.js \
-  -e SUITE_FILE="$PWD/config/examples/hcp-smoke.json" \
-  -e SCENARIO_NAME=lifecycle \
-  -e TARBALL_PATH=/tmp/hello.tar.gz
-# -> ./lifecycle-summary.json   (the "lifecycle" scenario: per-vu-iterations, vus:2, iterations:3)
+export TFE_TOKEN=xxxxx
+./run.sh config/examples/hcp-smoke.json lifecycle
+# -> results/<id_prefix>-YYYYMMDD-HHMMSS-<hex>/lifecycle/{summary.json,runs.csv,effective.json,test.log}
 ```
 
-- `-e KEEP=1` leaves the workspaces in place so you can inspect the runs in the UI
-  (delete them yourself afterward).
-- `-e RESULT_DIR=<dir>` writes `<dir>/summary.json` instead of the flat file;
-  create the directory first (k6 does not create it).
-- Per-run rows are logged as `TFERUN,` lines; to collect them into a CSV now:
-  ```bash
-  k6 run scripts/workspace-lifecycle.js ... 2>run.log
-  { echo 'scenario,vu,seq,workspace,run_id,outcome,has_changes,plan_queue_sec,plan_sec,apply_queue_sec,apply_sec,run_sec,timed_out,deleted'; \
-    grep -oE 'TFERUN,[^ ]+' run.log | sed 's/^TFERUN,//'; } > lifecycle-runs.csv
-  ```
+- The 2nd argument is the scenario; omit it to run the first runnable one.
+- `TAGS=nightly ./run.sh suite.json` restricts which scenarios are runnable.
+- `KEEP=1 ./run.sh ...` leaves the workspaces in place (skips teardown) so you can
+  inspect the runs in the UI; delete them yourself afterward.
+- `TARBALL_PATH=/path/to.tar.gz ./run.sh ...` overrides the config archive;
+  `ARTIFACTORY_TOKEN` is the bearer when a scenario's `configuration.url` is fetched.
+
+The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
+(it's what `run.sh` runs); see its header for the env it expects.
 
 ## Roadmap
 
 Landed: the config foundation, the TFE client, the read-only ping, one run
-lifecycle, and config-defined scenarios that write `summary.json` (see
-`CHANGELOG.md`). Next: a `run.sh` orchestrator (run a whole suite in order, fetch
-the config archive, roll results up), then multi-workload scenarios, the capacity
-ladder, and Grafana/observability wiring.
+lifecycle, config-defined scenarios that write `summary.json`, and the `run.sh`
+orchestrator for a single scenario (see `CHANGELOG.md`). Next: looping a whole
+suite in order with a `suite.json` rollup, then multi-workload scenarios, the
+capacity ladder, and Grafana/observability wiring.
 
 ## Security notes
 

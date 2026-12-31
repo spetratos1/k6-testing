@@ -3,6 +3,24 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 3.1 — single-scenario orchestrator
+
+- `run.sh`: resolve a suite, pick a scenario, package/fetch its config archive
+  (defaults to the bundled `workload/hello`, sha256-checked when given), guard
+  against another run's leftover workspaces, run it into
+  `results/<run-id>/<scenario>/`, assemble `runs.csv` from the log, and tear the
+  workspaces down.
+- `resolve.js`: validates the suite, computes the run id, and emits the plan and
+  per-scenario config source for `run.sh` (flat files; `run.sh` makes the result
+  directories, since k6 can't).
+- `cleanup.js`: workspace startup guard and per-scenario teardown, with TFE as
+  the inventory.
+- `lib/tfe.js`: paginated `listWorkspaces(org, prefix)`.
+- `lib/util.js`: workspace-naming helpers shared by the script and cleanup.
+- `lib/config/load.js`: `makeSuiteId` (reintroduced for the run id).
+- `scripts/workspace-lifecycle.js`: names workspaces with the run id and writes
+  `effective.json` beside `summary.json`.
+
 ## 2.3 — config-defined scenario and result
 
 - `scripts/workspace-lifecycle.js`: runs a named scenario from a suite, building

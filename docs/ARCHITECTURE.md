@@ -48,6 +48,22 @@ pre-signed URL sent without the Authorization header.
    here (it sees aggregates, not rows), so they travel as log lines and are
    assembled into a CSV outside k6.
 
+## Orchestration
+
+`run.sh` ties a run together without parsing JSON itself. It calls `resolve.js`
+(k6) to validate the suite and emit, under `results/`, a few flat files: the run
+id, a plan (runnable scenarios → type and script), and each scenario's config
+source. `run.sh` then packages or fetches the config archive, runs `cleanup.js`
+in guard mode (refuse to start if another run's `k6tfe-*` workspaces linger),
+creates the per-scenario result directory, runs the scenario, assembles
+`runs.csv` from the logged `TFERUN,` lines, and runs `cleanup.js` in teardown
+mode.
+
+The division of labor is deliberate: k6 can't create directories (its
+`handleSummary` only writes files), so `resolve.js` writes only flat files and
+`run.sh` does every `mkdir -p`. That's why the result directory always exists by
+the time a scenario's `handleSummary` writes into it.
+
 ## Durations
 
 Phase durations come from the run's `status-timestamps`, not from the poll loop —

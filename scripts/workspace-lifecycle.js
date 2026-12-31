@@ -21,7 +21,7 @@ import { validateSuite } from '../lib/config/validate.js';
 import { mergeScenario } from '../lib/config/merge.js';
 import { TFEClient } from '../lib/tfe.js';
 import * as M from '../lib/metrics.js';
-import { parseDurationSeconds } from '../lib/util.js';
+import { parseDurationSeconds, workspaceName } from '../lib/util.js';
 import { runLifecycle } from '../lib/tfe/lifecycle.js';
 import { buildScenarioOptions } from '../lib/config/options.js';
 import { summarizeLifecycle, runCsvRow } from '../lib/k6/summary.js';
@@ -38,6 +38,10 @@ const NAME = EFF ? EFF.name : (__ENV.SCENARIO_NAME || 'scenario');
 // mkdir, so the default is a flat file in the current directory (always exists).
 // Pass RESULT_DIR to write into a directory the caller has already created.
 const SUMMARY_PATH = __ENV.RESULT_DIR ? `${__ENV.RESULT_DIR}/summary.json` : `${NAME}-summary.json`;
+const EFFECTIVE_PATH = __ENV.RESULT_DIR ? `${__ENV.RESULT_DIR}/effective.json` : `${NAME}-effective.json`;
+// Run id supplied by the orchestrator; for a standalone run it falls back to the
+// suite's id_prefix so workspaces are still recognizably this framework's.
+const SUITE_ID = __ENV.SUITE_ID || (suite.test && suite.test.id_prefix) || 'latest';
 
 const tarball = __ENV.TARBALL_PATH ? open(__ENV.TARBALL_PATH, 'b') : null;
 const KEEP = __ENV.KEEP === '1';
@@ -68,7 +72,7 @@ export default function () {
   const vu = exec.vu.idInTest;
   seqByVu[vu] = (seqByVu[vu] || 0) + 1;
   const seq = seqByVu[vu];
-  const wsName = `k6tfe-${(suite.test && suite.test.id_prefix) || 'latest'}-${NAME}-v${vu}-i${seq}-${Math.floor(Math.random() * 46656).toString(36)}`;
+  const wsName = workspaceName(SUITE_ID, NAME, vu, seq, Math.floor(Math.random() * 46656).toString(36));
 
   M.runsCreated.add(1);
   const rec = runLifecycle({
@@ -103,6 +107,7 @@ export function handleSummary(data) {
   });
   const out = {};
   out[SUMMARY_PATH] = JSON.stringify(summary, null, 2);
+  if (EFF) out[EFFECTIVE_PATH] = JSON.stringify(EFF, null, 2);
   out.stdout = `scenario ${NAME}: created=${summary.runs.created} completed=${summary.runs.completed} failed=${summary.runs.failed} -> ${SUMMARY_PATH}\n`;
   return out;
 }
