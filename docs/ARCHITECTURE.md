@@ -53,11 +53,13 @@ pre-signed URL sent without the Authorization header.
 `run.sh` ties a run together without parsing JSON itself. It calls `resolve.js`
 (k6) to validate the suite and emit, under `results/`, a few flat files: the run
 id, a plan (runnable scenarios → type and script), and each scenario's config
-source. `run.sh` then packages or fetches the config archive, runs `cleanup.js`
-in guard mode (refuse to start if another run's `k6tfe-*` workspaces linger),
-creates the per-scenario result directory, runs the scenario, assembles
-`runs.csv` from the logged `TFERUN,` lines, and runs `cleanup.js` in teardown
-mode.
+source. It then loops the plan in array order; for each scenario it packages or
+fetches the config archive, runs `cleanup.js` in guard mode (refuse to start if
+another run's `k6tfe-*` workspaces linger), creates the result directory, runs
+the scenario, assembles `runs.csv` from the logged `TFERUN,` lines, and runs
+`cleanup.js` in teardown mode. A failed scenario is logged and the loop continues;
+`run.sh` exits non-zero at the end if any failed. Finally `suite-index.js` reads
+each scenario's `summary.json` and writes `suite.json`.
 
 The division of labor is deliberate: k6 can't create directories (its
 `handleSummary` only writes files), so `resolve.js` writes only flat files and

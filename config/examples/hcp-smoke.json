@@ -14,8 +14,13 @@
   },
   "scenarios": [
     {
-      "name": "ping",
-      "tags": ["smoke"]
+      "name": "smoke",
+      "tags": ["smoke"],
+      "k6": {
+        "executor": "per-vu-iterations",
+        "vus": 1,
+        "iterations": 1
+      }
     },
     {
       "name": "lifecycle",

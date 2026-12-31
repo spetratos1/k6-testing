@@ -3,6 +3,17 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 3.2 — full suite
+
+- `run.sh`: runs every runnable scenario in array order (or a single named one),
+  continuing past a failed scenario and exiting non-zero if any failed. A
+  scenario type it can't run yet (ladder) is recorded as skipped.
+- `suite-index.js`: rolls each scenario's `summary.json` up into
+  `results/<run-id>/suite.json`.
+- Example restructured into two runnable lifecycle scenarios (`smoke`,
+  `lifecycle`); the placeholder `ping` scenario was removed (connectivity stays
+  in `tfe-ping.js`).
+
 ## 3.1 — single-scenario orchestrator
 
 - `run.sh`: resolve a suite, pick a scenario, package/fetch its config archive
