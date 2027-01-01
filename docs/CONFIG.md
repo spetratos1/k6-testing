@@ -101,8 +101,11 @@ framework root.
 |---|---|---|---|
 | `address` | https URL | required | TFE base URL. |
 | `token_env` | env-var name | `TFE_TOKEN` | Variable holding the API token (must be able to **force-delete** workspaces). |
-| `run_token_env` | env-var name | unset | Optional admin-token variable; enables the ladder's cluster-wide depth observer. |
+| `run_token_env` | env-var name | unset | Optional variable holding a separate token used for run creation/apply. |
+| `admin_token_env` | env-var name | unset | Optional variable holding a **site-admin** token (self-managed TFE). Lets the ladder observer count runs cluster-wide via the admin runs API; without it the observer falls back to counting this framework's own runs. Not applicable on HCP, which doesn't expose the admin API. |
 | `tls_no_verify` | boolean | `false` | Last-resort TLS bypass; prefer a private CA via `SSL_CERT_FILE`. |
+
+Every `*_env` field names an **environment variable**, never a token itself — secrets stay out of the suite file.
 
 ---
 
@@ -241,13 +244,24 @@ ladder).
 | `terraform_enterprise_replicas` | Replica count. Ceiling = the two multiplied. |
 
 A knee below the ceiling points at infrastructure; at/above it points at the TFE
-concurrency setting. The ladder's result shape and the Grafana view it drives are
-documented when that work lands.
+concurrency setting.
 
-> Note: the capacity ladder and the multi-workload `organization-api` example
-> below describe the full format; the scripts that run them aren't part of this
-> build yet. `config/examples/nightly-checks.json` is an illustrative suite, not
-> a runnable one — `config/examples/hcp-smoke.json` is the runnable example.
+**Achieved concurrency (the observer).** While each step runs, a separate 1-VU
+probe samples how many runs are actually executing and records it as that step's
+`observed_concurrency` (mean / max / p95). This is the check that a step reached
+the concurrency it targeted: a step driving for 8 whose peak observed is 4 was
+never saturated, so its numbers describe a half-full system. The merged result
+flags it (`result.achieved_note`) when the top step falls well short. The probe
+counts cluster-wide via the site-admin runs API when `admin_token_env` is set and
+reachable (self-managed TFE), otherwise it counts this framework's own runs by
+workspace-name prefix — the only option on HCP. Control it with `OBSERVE`,
+`OBSERVE_MODE`, and `OBSERVE_INTERVAL` (see `run.sh`). For the observer to see
+steady state, `dwell` must be long enough for runs to reach the plan/apply phases
+— the 30s in the example is a shape/smoke value, not a real capacity dwell.
+
+> Note: `config/examples/nightly-checks.json` is an illustrative suite, not a
+> runnable one — `config/examples/hcp-smoke.json` and `config/examples/ladder.json`
+> are the runnable examples.
 
 ---
 

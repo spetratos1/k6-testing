@@ -22,6 +22,10 @@
 #   ALLOW_FOREIGN=1    run even if another run's workspaces are present.
 #   EARLY_STOP=0       run every ladder step instead of stopping once the knee is
 #                      confirmed (default: stop early).
+#   OBSERVE=0          don't sample achieved concurrency during ladder steps
+#                      (default: sample).
+#   OBSERVE_MODE       admin | org | auto (default auto: admin if available, else org).
+#   OBSERVE_INTERVAL   sampling interval, e.g. 2s (default 2s).
 set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 1; }
@@ -156,10 +160,21 @@ run_exec() {         # $1=name $2=script
 
 run_ladder_step() {  # $1=name $2=step $3=label
   echo "   step c=$2 ($3)"
+  # Sample achieved concurrency alongside the load (a separate 1-VU k6 process).
+  # It derives its own window from dwell+gracefulStop, so it drains with the step.
+  local obs_pid=""
+  if [ "${OBSERVE:-1}" = "1" ] && [ -f "$ROOT_DIR/scripts/observer.js" ]; then
+    k6 run "$ROOT_DIR/scripts/observer.js" -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" \
+      -e SUITE_ID="$SUITE_ID" -e RESULT_DIR="$DIR" -e STEP_LABEL="$3" -e STEP="$2" \
+      ${OBSERVE_MODE:+-e OBSERVE_MODE="$OBSERVE_MODE"} ${OBSERVE_INTERVAL:+-e OBSERVE_INTERVAL="$OBSERVE_INTERVAL"} \
+      >>"$DIR/observe-$3.log" 2>&1 &
+    obs_pid=$!
+  fi
   set +e
   k6 run "$SCRIPT_ABS" -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
     -e RESULT_DIR="$DIR" -e TARBALL_PATH="$ARCHIVE" -e LADDER_STEP="$2" -e STEP_LABEL="$3" >>"$LOG" 2>&1
   local rc=$?
+  [ -n "$obs_pid" ] && wait "$obs_pid" 2>/dev/null
   set -e
   [ "$rc" -eq 0 ] || { echo "   step $3 exited non-zero ($rc) — see $LOG" >&2; SUITE_FAILED=1; }
 }

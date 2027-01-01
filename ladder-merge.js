@@ -28,9 +28,21 @@ const ceiling = (Number(observed.tfe_capacity_concurrency) || 0) * (Number(obser
 function loadStep(label) {
   try { return JSON.parse(open(`${RESULT_DIR}/step-${label}.json`)); } catch (_) { return null; }
 }
+function loadObserve(label) {
+  try { return JSON.parse(open(`${RESULT_DIR}/observe-${label}.json`)); } catch (_) { return null; }
+}
 
 const steps = labels.map(loadStep).filter(Boolean);
 const baselineReturn = ladder.returnToBaseline != null ? loadStep('baseline-return') : null;
+
+// Achieved concurrency per step (from the observer), keyed by the step's target
+// concurrency so it can be attached to the matching scored stage.
+const observeByConc = {};
+for (const label of labels) {
+  const step = loadStep(label);
+  const ob = loadObserve(label);
+  if (step && ob && ob.stats) observeByConc[step.stage_concurrency] = ob;
+}
 
 export const options = { vus: 1, iterations: 1 };
 export default function () {}
@@ -38,6 +50,26 @@ export default function () {}
 export function handleSummary() {
   const scored = scoreStages(steps, { signals: ladder.signals });
   const { knee, signal, confirmed_by, safe } = detectKnee(scored);
+
+  // Attach achieved concurrency to each stage, and note the observer mode used.
+  let observerMode = null;
+  for (const stage of scored) {
+    const ob = observeByConc[stage.concurrency];
+    if (!ob) continue;
+    observerMode = observerMode || ob.mode;
+    stage.observed_concurrency = {
+      mode: ob.mode, samples: ob.stats.n, mean: ob.stats.mean, max: ob.stats.max, p95: ob.stats.p95,
+      achieved_ratio: ob.achieved_ratio,
+    };
+  }
+  // If the top step never got near its target, the limits found (or not found)
+  // may reflect a load generator that couldn't fill the slots, not the server.
+  let achievedNote = null;
+  const top = scored.length ? scored[scored.length - 1] : null;
+  const topOb = top ? observeByConc[top.concurrency] : null;
+  if (top && topOb && topOb.stats.max != null && top.concurrency && topOb.stats.max < top.concurrency * 0.7) {
+    achievedNote = `top step targeted ${top.concurrency} but at most ${topOb.stats.max} runs executed at once — results may be generator-limited rather than server-limited; raise dwell or check the jump host`;
+  }
 
   // Eval: tell run.sh whether to stop. The knee is "confirmed" once a step above
   // it also saturates, so we stop one step past the knee rather than at it.
@@ -86,6 +118,7 @@ export function handleSummary() {
     tfe: { address: suite.tfe && suite.tfe.address, organization: eff && eff.organization },
     ladder: { concurrency: ladder.concurrency, returnToBaseline: ladder.returnToBaseline, dwell: ladder.dwell },
     observed: { tfe_capacity_concurrency: observed.tfe_capacity_concurrency, terraform_enterprise_replicas: observed.terraform_enterprise_replicas, config_ceiling: ceiling },
+    observer: { mode: observerMode },
     stages: scored,
     return_to_baseline: drift,
     result: {
@@ -94,6 +127,8 @@ export function handleSummary() {
       limiting_signal: signal,
       confirmed_by,
       safe_operating_concurrency: safe,
+      achieved_concurrency_at_knee: (knee != null && observeByConc[knee]) ? observeByConc[knee].stats.max : null,
+      achieved_note: achievedNote,
       confidence: 'low',
       interpretation,
       note: 'Single ladder run — treat the knee as a hypothesis; repeat a few times, ideally at different hours.',

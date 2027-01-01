@@ -70,6 +70,16 @@ against the configured ceiling, and the return-to-baseline drift. Between steps
 `run.sh` runs the same analysis in eval mode and stops the ladder once the knee
 is confirmed one step past, so it need not run the whole concurrency list.
 
+Alongside each step runs a second k6 process, `scripts/observer.js` — a single VU
+that samples, over the step's dwell and drain, how many runs are actually
+executing (`lib/observe.js` defines which run phases count and the sample
+statistics). It counts cluster-wide through the site-admin runs API when an admin
+token is configured, otherwise this framework's own runs by workspace-name prefix
+(the only path on HCP). `ladder-merge.js` folds the peak/mean/p95 into each stage
+as `observed_concurrency`, so a step that never reached its target concurrency is
+visible rather than silently skewing the knee. The JSON:API response parsing is
+pure and shared with the client, so it is covered by `tests/observe_test.js`.
+
 The division of labor is deliberate: k6 can't create directories (its
 `handleSummary` only writes files), so `resolve.js` writes only flat files and
 `run.sh` does every `mkdir -p`. That's why the result directory always exists by

@@ -3,6 +3,23 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 4.4 — capacity ladder: achieved-concurrency observer
+
+- `lib/observe.js` (new, pure): executing-state set, sample statistics
+  (`observedStats`), `achievedRatio`, and the JSON:API parsing helpers
+  (`countExecutingOnPage`, `paginationTotal`) the observer and client share.
+- `lib/tfe.js`: `adminExecutingCount` (site-admin runs API, cluster-wide) and
+  `orgExecutingCount` (this framework's runs by workspace prefix, via
+  `include=current-run` with a direct-read fallback).
+- `scripts/observer.js` (new): a 1-VU probe that samples executing concurrency
+  across a step's dwell+drain and writes `observe-<label>.json`. Mode auto/admin/org.
+- `run.sh`: runs the observer alongside each ladder step; `OBSERVE`,
+  `OBSERVE_MODE`, `OBSERVE_INTERVAL` env.
+- `ladder-merge.js`: folds observed concurrency into each stage and the result
+  (`achieved_concurrency_at_knee`, `achieved_note` when a step fell short).
+- `tfe.admin_token_env` (optional, env-var name) accepted by the validator.
+- `tests/observe_test.js` (new, k6).
+
 ## 4.3 — capacity ladder: early-stop
 
 - `ladder-merge.js`: a `MODE=eval` that writes `decision.env` (`KNEE_CONFIRMED`)

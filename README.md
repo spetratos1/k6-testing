@@ -128,6 +128,13 @@ By default the ladder **stops early** once the knee is confirmed one step past
 it, rather than running the whole `concurrency` list; set `EARLY_STOP=0` to run
 every step.
 
+Alongside each step, a 1-VU **observer** samples how many runs are actually
+executing and records it as that step's `observed_concurrency` — the check that a
+step reached the concurrency it targeted. It counts cluster-wide via the
+site-admin runs API when `tfe.admin_token_env` is set (self-managed TFE), else
+this framework's own runs by workspace prefix (the only option on HCP). Turn it
+off with `OBSERVE=0`; force a mode with `OBSERVE_MODE=admin|org`.
+
 The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 (it's what `run.sh` runs); see its header for the env it expects.
 
@@ -136,9 +143,9 @@ The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 Landed: the config foundation, the TFE client, the read-only ping, one run
 lifecycle, config-defined scenarios (single and multi-workload), the `run.sh`
 orchestrator running a whole suite with a `suite.json` rollup, and a capacity
-ladder that executes its concurrency steps, analyzes them into a knee result, and
-stops early once the knee is confirmed (see `CHANGELOG.md`). Next for the ladder:
-the achieved-concurrency observer — then Grafana/observability wiring.
+ladder that executes its concurrency steps, analyzes them into a knee result,
+stops early once the knee is confirmed, and samples achieved concurrency per step
+(see `CHANGELOG.md`). Next: Grafana/observability wiring.
 
 ## Security notes
 
