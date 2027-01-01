@@ -20,6 +20,8 @@
 #   ARTIFACTORY_TOKEN  optional; bearer for fetching a configuration url.
 #   KEEP=1             leave workspaces in place (skip teardown).
 #   ALLOW_FOREIGN=1    run even if another run's workspaces are present.
+#   EARLY_STOP=0       run every ladder step instead of stopping once the knee is
+#                      confirmed (default: stop early).
 set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 1; }
@@ -166,11 +168,26 @@ run_ladder() {       # $1=name $2=script
   echo "== $1 (ladder) =="
   begin_scenario "$1" "$2" || { SUITE_FAILED=1; return; }
   [ -n "${LADDER_CONCURRENCY:-}" ] || { echo "   no concurrency steps" >&2; SUITE_FAILED=1; return; }
-  for step in $LADDER_CONCURRENCY; do run_ladder_step "$1" "$step" "$step"; done
+  local done_steps="" step
+  for step in $LADDER_CONCURRENCY; do
+    run_ladder_step "$1" "$step" "$step"
+    done_steps="${done_steps:+$done_steps }$step"
+    if [ "${EARLY_STOP:-1}" = "1" ]; then
+      KNEE_CONFIRMED=0
+      k6 run ladder-merge.js -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
+        -e RESULT_DIR="$DIR" -e STEP_LABELS="$done_steps" -e MODE=eval >>"$LOG" 2>&1 || true
+      # shellcheck disable=SC1090
+      source "$DIR/decision.env" 2>/dev/null || true
+      if [ "${KNEE_CONFIRMED:-0}" = "1" ]; then
+        echo "   knee confirmed at ${KNEE_CONCURRENCY:-?} (${KNEE_SIGNAL:-}); stopping ladder early"
+        break
+      fi
+    fi
+  done
   [ -z "${LADDER_RETURN:-}" ] || run_ladder_step "$1" "$LADDER_RETURN" "baseline-return"
-  # Fold the per-step files into one ladder summary.json (knee analysis).
+  # Fold the steps that ran into one ladder summary.json (knee analysis).
   k6 run ladder-merge.js -e SUITE_FILE="$SUITE_ABS" -e SCENARIO_NAME="$1" -e SUITE_ID="$SUITE_ID" \
-    -e RESULT_DIR="$DIR" -e STEP_LABELS="$LADDER_CONCURRENCY" >>"$LOG" 2>&1 \
+    -e RESULT_DIR="$DIR" -e STEP_LABELS="$done_steps" -e MODE=merge >>"$LOG" 2>&1 \
     || echo "   ladder merge failed — per-step files remain in $DIR" >&2
   runs_csv "$LOG" "$DIR/runs.csv"
   teardown "$1" "$DIR"

@@ -124,6 +124,10 @@ trips (throughput plateau, p95 run-duration rise, or failure rate), the safe
 operating concurrency below it, where that falls relative to the configured
 ceiling, and the return-to-baseline drift.
 
+By default the ladder **stops early** once the knee is confirmed one step past
+it, rather than running the whole `concurrency` list; set `EARLY_STOP=0` to run
+every step.
+
 The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 (it's what `run.sh` runs); see its header for the env it expects.
 
@@ -132,9 +136,9 @@ The lower-level `scripts/workspace-lifecycle.js` can also be invoked directly
 Landed: the config foundation, the TFE client, the read-only ping, one run
 lifecycle, config-defined scenarios (single and multi-workload), the `run.sh`
 orchestrator running a whole suite with a `suite.json` rollup, and a capacity
-ladder that executes its concurrency steps and analyzes them into a knee result
-(see `CHANGELOG.md`). Next for the ladder: early-stop once the knee is confirmed,
-and the achieved-concurrency observer — then Grafana/observability wiring.
+ladder that executes its concurrency steps, analyzes them into a knee result, and
+stops early once the knee is confirmed (see `CHANGELOG.md`). Next for the ladder:
+the achieved-concurrency observer — then Grafana/observability wiring.
 
 ## Security notes
 

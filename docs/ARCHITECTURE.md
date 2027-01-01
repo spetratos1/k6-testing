@@ -66,7 +66,9 @@ A ladder scenario is driven differently: `run.sh` runs its script once per
 step writes its own `step-<label>.json`. `ladder-merge.js` then scores those with
 `lib/knee.js` and writes one `summary.json` — the knee (lowest concurrency where
 a saturation signal trips), the safe operating concurrency, where that falls
-against the configured ceiling, and the return-to-baseline drift.
+against the configured ceiling, and the return-to-baseline drift. Between steps
+`run.sh` runs the same analysis in eval mode and stops the ladder once the knee
+is confirmed one step past, so it need not run the whole concurrency list.
 
 The division of labor is deliberate: k6 can't create directories (its
 `handleSummary` only writes files), so `resolve.js` writes only flat files and

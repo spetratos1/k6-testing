@@ -1,10 +1,13 @@
 // ladder-merge.js  (k6, run by run.sh)
-// Fold a ladder's per-step summaries into one result. Reads each step-<label>.json
-// from RESULT_DIR (k6 can't list a directory, so run.sh passes the step labels),
-// scores them with lib/knee.js, adds the return-to-baseline drift, and writes
-// summary.json for the ladder scenario.
+// Score a ladder's per-step summaries with lib/knee.js. Reads each
+// step-<label>.json from RESULT_DIR (k6 can't list a directory, so run.sh passes
+// the step labels). Two modes:
+//   MODE=merge (default)  write summary.json: stages, knee result, ceiling
+//                         interpretation, and return-to-baseline drift.
+//   MODE=eval             write decision.env (KNEE_CONFIRMED) so run.sh can stop
+//                         the ladder once the knee is confirmed one step past.
 //
-// Env: SUITE_FILE, SCENARIO_NAME, SUITE_ID, RESULT_DIR, STEP_LABELS (space-separated).
+// Env: SUITE_FILE, SCENARIO_NAME, SUITE_ID, RESULT_DIR, STEP_LABELS, MODE.
 
 import { parseSuite } from './lib/config/load.js';
 import { mergeScenario } from './lib/config/merge.js';
@@ -12,6 +15,7 @@ import { scoreStages, detectKnee, p95Run } from './lib/knee.js';
 
 const RESULT_DIR = __ENV.RESULT_DIR;
 const NAME = __ENV.SCENARIO_NAME;
+const MODE = __ENV.MODE || 'merge';
 const labels = (__ENV.STEP_LABELS || '').trim().split(/\s+/).filter(Boolean);
 
 const suite = parseSuite(open(__ENV.SUITE_FILE));
@@ -34,6 +38,21 @@ export default function () {}
 export function handleSummary() {
   const scored = scoreStages(steps, { signals: ladder.signals });
   const { knee, signal, confirmed_by, safe } = detectKnee(scored);
+
+  // Eval: tell run.sh whether to stop. The knee is "confirmed" once a step above
+  // it also saturates, so we stop one step past the knee rather than at it.
+  if (MODE === 'eval') {
+    const confirmed = (knee != null && confirmed_by != null) ? 1 : 0;
+    const out = {};
+    out[`${RESULT_DIR}/decision.env`] = [
+      `KNEE_CONFIRMED=${confirmed}`,
+      `KNEE_CONCURRENCY=${knee != null ? knee : ''}`,
+      `KNEE_SIGNAL='${signal || ''}'`,
+      '',
+    ].join('\n');
+    out.stdout = `eval [${labels.join(' ')}]: knee=${knee} confirmed=${confirmed}\n`;
+    return out;
+  }
 
   // Drift: the return step vs the original step at the same concurrency.
   let drift = null;
@@ -61,7 +80,8 @@ export function handleSummary() {
     scenario: NAME,
     schema_version: '1',
     kind: 'ladder',
-    status: steps.length === labels.length ? 'completed' : 'partial',
+    status: (Array.isArray(ladder.concurrency) && labels.length < ladder.concurrency.length) ? 'stopped_early'
+      : (steps.length === labels.length ? 'completed' : 'partial'),
     generated_at: new Date().toISOString(),
     tfe: { address: suite.tfe && suite.tfe.address, organization: eff && eff.organization },
     ladder: { concurrency: ladder.concurrency, returnToBaseline: ladder.returnToBaseline, dwell: ladder.dwell },

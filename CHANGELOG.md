@@ -3,6 +3,15 @@
 The framework is built in small, independently reviewable milestones. Each one
 leaves the tree runnable with only the k6 binary.
 
+## 4.3 — capacity ladder: early-stop
+
+- `ladder-merge.js`: a `MODE=eval` that writes `decision.env` (`KNEE_CONFIRMED`)
+  from the steps run so far, alongside the existing `MODE=merge`.
+- `run.sh`: between steps it evaluates the knee and stops the ladder once it is
+  confirmed one step past, instead of running the whole `concurrency` list.
+  `EARLY_STOP=0` runs every step; the merged result is labeled `stopped_early`.
+- `suite-index.js`: treats a `stopped_early` ladder as ok.
+
 ## 4.2 — capacity ladder: knee analysis + merged result
 
 - `lib/knee.js`: scores the steps and finds the knee (lowest concurrency where a
